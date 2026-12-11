@@ -1,0 +1,24 @@
+version: 1
+frontend:
+  phases:
+    preBuild:
+      commands:
+        - node --version
+        - npm --version
+        - npm ci
+    build:
+      commands:
+        # Public values are embedded in the client bundle at build time.
+        - env | grep -e '^NEXT_PUBLIC_' >> .env.production || true
+        # Server-only values are read by route handlers at runtime. Configure these
+        # as encrypted Amplify environment variables and restrict console access.
+        - env | grep -e '^SUPABASE_SERVICE_ROLE_KEY=' -e '^WORKSPACE_COOKIE_SECRET=' >> .env.production || true
+        - npm run build
+  artifacts:
+    baseDirectory: .next
+    files:
+      - '**/*'
+  cache:
+    paths:
+      - node_modules/**/*
+      - .next/cache/**/*
