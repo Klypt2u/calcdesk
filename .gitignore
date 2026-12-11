@@ -38,3 +38,7 @@ amplify_outputs.json
 .vscode/*
 !.vscode/extensions.json
 .idea/
+/.amplify/
+
+# supabase cli local state
+supabase/.temp/

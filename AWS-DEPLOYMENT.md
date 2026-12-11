@@ -1,6 +1,10 @@
-# Deploy CalcDesk to AWS Amplify Hosting
+# Deploy CalcDesk with AWS Amplify (Gen 3)
 
-This guide deploys the Next.js application with AWS Amplify Hosting. It does not use Vercel. It does not create paid AWS resources automatically. Approve any charges in your AWS account before you continue.
+This guide deploys the Next.js application with AWS Amplify (Gen 3). It does not use Vercel. It does not use the older Amplify Hosting service, and Amplify Gen 3 does not read `amplify.yml`.
+
+Amplify Gen 3 also offers its own Postgres database and sign-in. CalcDesk does not use those. CalcDesk keeps Supabase for the database, storage, Realtime and authentication. Amplify only builds and hosts the app.
+
+The guide does not create paid AWS resources for you. Approve any charges in your AWS account before you continue.
 
 ## 1. Create a Supabase project
 
@@ -21,10 +25,9 @@ Open **SQL Editor** in Supabase and run these files in order:
 With the Supabase CLI:
 
 ```bash
-npm install -g supabase
-supabase login
-supabase link --project-ref YOUR_PROJECT_REF
-supabase db push
+npx supabase login
+npx supabase link --project-ref YOUR_PROJECT_REF
+npx supabase db push
 ```
 
 After the migration:
@@ -39,154 +42,205 @@ After the migration:
 In Supabase **Authentication**:
 
 1. Enable the Email provider.
-2. Set **Site URL** to your production URL, for example `https://calcdesk.example.com`.
-3. Add redirect URLs:
-   - `https://calcdesk.example.com/auth/callback`
-   - `http://localhost:3000/auth/callback` for local development
-4. Enable email confirmations.
-5. Set the minimum password length to 10.
-6. Review email rate limits and SMTP settings. Supabase's default email service is for testing. Configure a production SMTP provider for real traffic.
-7. Confirm the confirmation email template uses the default confirmation URL. The app handles both `code` and `token_hash` callbacks.
+2. Enable email confirmations.
+3. Set the minimum password length to 10.
+4. Review email rate limits and SMTP settings. Supabase's default email service is for testing. Configure a production SMTP provider for real traffic.
+5. Set the Site URL and redirect URLs after the first Amplify deploy (see step 9). The Amplify URL is not known until then.
 
-## 4. Upload the source code to GitHub
+## 4. Prepare your machine for Amplify
 
-```bash
-git init
-git add .
-git commit -m "Build CalcDesk"
-git branch -M main
-git remote add origin https://github.com/YOUR_ACCOUNT/calcdesk.git
-git push -u origin main
-```
-
-Do not commit `.env.local`, `.env.production`, service keys or the workspace cookie secret. The included `.gitignore` excludes local environment files.
-
-## 5. Open AWS Amplify Hosting
-
-1. Sign in to the AWS Management Console.
-2. Open **AWS Amplify**.
-3. Choose **Create new app**.
-4. Choose **Host web app** or the current GitHub hosting flow.
-5. Authorize GitHub access if prompted.
-
-## 6. Connect the GitHub repository
-
-1. Select GitHub as the repository provider.
-2. Select the CalcDesk repository.
-3. Select the `main` branch for production.
-4. Amplify detects Next.js and the `next build` script.
-5. Keep the repository root as the application root.
-
-## 7. Select the production branch
-
-Use `main` for production. Add other branches later as feature branches. Each branch gets its own Amplify environment and URL. Use separate Supabase projects or separate Supabase environments for production and development.
-
-## 8. Configure environment variables
-
-In Amplify **App settings > Environment variables**, add:
-
-| Name | Value |
-| --- | --- |
-| `NEXT_PUBLIC_SUPABASE_URL` | Your Supabase project URL |
-| `NEXT_PUBLIC_SUPABASE_PUBLISHABLE_KEY` | Your Supabase publishable key |
-| `NEXT_PUBLIC_APP_URL` | Your production URL |
-| `SUPABASE_SERVICE_ROLE_KEY` | Your Supabase service role key |
-| `WORKSPACE_COOKIE_SECRET` | A random 32+ byte secret |
-
-Generate the cookie secret:
+1. Install the latest AWS Command Line Interface (AWS CLI) version 2. The `amplifygen3` commands are part of it. Check with `aws amplifygen3 help`. If the command is not found, update the AWS CLI.
+2. Use Node.js 22.12 or later and npm 10 or later. Check with `node --version` and `npm --version`.
+3. Sign in to AWS and check your identity:
 
 ```bash
-openssl rand -base64 48
+aws sso login
+aws sts get-caller-identity
 ```
 
-`amplify.yml` writes the public values and the two server-only values to `.env.production` before the build so the Next.js SSR runtime can read them. Amplify encrypts environment variables at rest. Restrict access to the Amplify console and build artifacts. For stricter secret isolation, store the server values as AWS Systems Manager SecureString parameters and inject them during the build. Rotate the service role key and cookie secret if either is exposed.
+Use `aws configure` instead of `aws sso login` if you use access keys. Your AWS user needs the Amplify permissions from the AWS Amplify documentation.
+
+## 5. Check the Amplify configuration file
+
+The repository contains `amplify.jsonc`. It holds the build settings for this app:
+
+```jsonc
+{
+  "name": "calcdesk",
+  "env": {
+    "production": {},
+    "preview": {}
+  },
+  "deploy": {
+    "install": "npm ci",
+    "build": "npx @aws-amplifygen3/adapter-nextjs",
+    "output_directory": ".amplify"
+  }
+}
+```
+
+To create it again in a fresh copy of the project, run this command in the project folder:
+
+```bash
+aws amplifygen3 local init --app calcdesk
+```
+
+`local init` writes the file and adds `/.amplify/` to `.gitignore`. The command creates nothing in AWS. Commit `amplify.jsonc` and never commit the `.amplify` folder. Do not put environment values in `amplify.jsonc`.
+
+The build uses `npm ci`, so `package-lock.json` must be committed. Node.js 22 is the standard Amplify build image. Next.js 15.5 needs Node.js 18.18 or later, so this is compatible.
+
+## 6. Deploy a preview
+
+```bash
+aws amplifygen3 deploy
+```
+
+The first deploy creates the app in your AWS account. The build runs in AWS, not on your machine. Amplify does not upload your local `node_modules` folder.
+
+When it finishes, open the printed preview URL, for example `https://preview-ab12--calcdesk-a1b2c3.amplify.app/`. If the name `calcdesk` is already taken, Amplify adds a random suffix. Use the URL that the command prints.
+
+`amplifygen3 deploy` uses the `preview` environment unless you add `--env production`.
+
+## 7. Connect the GitHub repository
+
+Amplify Gen 3 connects repositories on github.com and gitlab.com only.
+
+```bash
+aws amplifygen3 app edit --git https://github.com/Klypt2u/calcdesk --git-branch main
+```
+
+After this:
+
+- The `production` environment tracks `main`.
+- The `preview` environment tracks every other branch and every pull request.
+
+Keep the repository private. The AWS connection uses a GitHub App, not your personal token.
+
+## 8. Deploy to production
+
+```bash
+aws amplifygen3 deploy --env production
+```
+
+Open the printed production URL, for example `https://calcdesk.amplify.app/`. A push to `main` now deploys production automatically, and a push to another branch deploys preview.
+
+## 9. Set the environment values
+
+Amplify Gen 3 keeps variables per environment and never in `amplify.jsonc`. Set all five values in `production`:
+
+```bash
+aws amplifygen3 var set NEXT_PUBLIC_SUPABASE_URL https://YOUR-PROJECT.supabase.co --env production
+aws amplifygen3 var set NEXT_PUBLIC_SUPABASE_PUBLISHABLE_KEY sb_publishable_YOUR_KEY --env production
+aws amplifygen3 var set NEXT_PUBLIC_APP_URL https://YOUR-AMPLIFY-URL --env production
+```
+
+Set the two server values as secrets. The CLI reads a secret from stdin, so the value stays out of your shell history:
+
+```bash
+printf %s "$SUPABASE_SERVICE_ROLE_KEY" | aws amplifygen3 var set SUPABASE_SERVICE_ROLE_KEY --secret --env production
+printf %s "$WORKSPACE_COOKIE_SECRET" | aws amplifygen3 var set WORKSPACE_COOKIE_SECRET --secret --env production
+```
+
+Or upload a file that holds only the five lines, and name the secret keys:
+
+```bash
+aws amplifygen3 var upload .env.production --env production \
+  --secrets SUPABASE_SERVICE_ROLE_KEY,WORKSPACE_COOKIE_SECRET
+```
+
+Check the result:
+
+```bash
+aws amplifygen3 var list --env production
+```
+
+`var list` shows secret names but not secret values. Never commit `.env.production`, the service role key or the cookie secret. Generate the cookie secret with `openssl rand -base64 48`.
 
 Do not put private values in `NEXT_PUBLIC_` variables. Those values are embedded in the browser bundle.
 
-## 9. Deploy the website
+New values take effect on the next deploy. Run `aws amplifygen3 deploy --env production` after you change a value.
 
-1. Review the build specification. The repository includes `amplify.yml`:
+## 10. Point Supabase at the deployed URL
 
-```yaml
-version: 1
-frontend:
-  phases:
-    preBuild:
-      commands:
-        - npm ci
-    build:
-      commands:
-        - env | grep -e '^NEXT_PUBLIC_' >> .env.production || true
-        - env | grep -e '^SUPABASE_SERVICE_ROLE_KEY=' -e '^WORKSPACE_COOKIE_SECRET=' >> .env.production || true
-        - npm run build
-  artifacts:
-    baseDirectory: .next
-    files:
-      - '**/*'
-  cache:
-    paths:
-      - node_modules/**/*
-      - .next/cache/**/*
+After the first production deploy, copy the production URL and update Supabase:
+
+1. **Authentication > URL Configuration > Site URL**: the Amplify URL or your custom domain.
+2. **Redirect URLs**: add `https://YOUR-AMPLIFY-URL/auth/callback` and `https://*.amplifyapp.com/**` if you also use custom preview URLs.
+3. Set `NEXT_PUBLIC_APP_URL` to the same URL.
+4. Deploy again so the new value reaches the build.
+
+The callback path is `/auth/callback`. The app handles both `code` and `token_hash` callbacks.
+
+## 11. Add a custom domain
+
+The environment needs a finished deployment before you add a domain. Run:
+
+```bash
+aws amplifygen3 domain add calcdesk.example.com --env production
 ```
 
-2. Choose **Save and deploy**.
-3. Wait for the build to finish. The first build installs dependencies and creates the Next.js production output.
-4. Open the Amplify URL and verify the calculator loads.
-5. Sign up with a real email address and complete verification.
-6. Set a workspace PIN and send a test message between two accounts.
+Without `-e` or `--env`, the domain goes to `preview`. Amplify prints the DNS records to add. It detects Route 53 when the hosted zone is in your account, and then creates the records itself. Other providers need manual records.
 
-The build uses `npm ci`, so `package-lock.json` must be committed. The artifact directory is `.next`, which is the correct output for Next.js SSR on Amplify Hosting.
+You can add both the apex domain and a subdomain. Wildcards are not supported.
 
-## 10. Connect an optional custom domain
+After the domain is active:
 
-1. In Amplify, open **Domain management**.
-2. Choose **Add domain**.
-3. Enter your domain, for example `calcdesk.example.com`.
-4. If the domain is registered in Amazon Route 53, Amplify can create the required DNS records. Otherwise, add the CNAME or ALIAS records at your DNS provider.
-5. Wait for domain verification and certificate issuance.
-6. Update `NEXT_PUBLIC_APP_URL` and the Supabase Site URL and redirect URLs to the custom domain.
-7. Redeploy after changing environment values.
+1. Set `NEXT_PUBLIC_APP_URL` to the custom domain.
+2. Set the Supabase Site URL and redirect URLs to the custom domain.
+3. Deploy again.
 
-## 11. Verify HTTPS
+## 12. Verify HTTPS
 
-Amplify provisions and renews a TLS certificate for the Amplify domain and connected custom domains. After deployment:
+Amplify provisions and renews the TLS certificate for the Amplify domain and for connected custom domains.
 
 1. Open the site with `https://`.
 2. Confirm the browser shows a valid certificate.
 3. Confirm HTTP redirects to HTTPS.
 4. Confirm Supabase authentication redirects back to the HTTPS callback URL.
-5. Check that the workspace cookie is marked `Secure` in production. The application sets this automatically when `NODE_ENV=production`.
+5. Confirm the workspace cookie is marked `Secure` in production. The application sets this automatically when `NODE_ENV=production`.
 
-## 12. Monitor CloudWatch logs
+## 13. Check logs
 
-Amplify Hosting compute sends SSR runtime logs to Amazon CloudWatch Logs in your AWS account.
+Amplify Gen 3 shows runtime logs for each environment in the console. Open the app, then **Monitoring > Runtime logs**. Search for `CalcDesk API error`, `500`, `workspace_locked` or authentication failures. Amplify also publishes CloudWatch metrics and access logs.
 
-1. Open **CloudWatch > Log groups**.
-2. Find the Amplify SSR log group for your app and branch.
-3. Use Logs Insights to search for `CalcDesk API error`, `500`, `workspace_locked` or authentication failures.
-4. Create a CloudWatch alarm for error counts if you need active alerting.
-5. Do not log passwords, PINs, service keys or full message content.
+1. Confirm the Next.js server errors appear in the runtime log.
+2. Create a CloudWatch alarm on 5XX errors if you need active alerting.
+3. Do not log passwords, PINs, service keys or full message content.
 
-If logs are missing, confirm the Amplify app has an SSR compute role with permission to write to CloudWatch Logs. Amplify can create this role during setup.
-
-## 13. Configure AWS budget alerts
+## 14. Configure AWS budget alerts
 
 1. Open **AWS Billing and Cost Management > Budgets**.
 2. Create a monthly cost budget for the account or for Amplify.
 3. Add an alert at a low threshold, for example 50% of the expected monthly cost.
 4. Add a second alert at 100%.
 5. Add your email address as a subscriber.
-6. Review Amplify build minutes, SSR requests, data transfer and CloudWatch ingestion. These are the main usage-based costs.
+6. Review Amplify build minutes, requests, data transfer and log ingestion. These are the main usage-based costs.
 
-The repository does not create a budget, an Amplify app or any other paid resource. You create and approve them in your account.
+Amplify charges money while the app exists, including the preview environment. To delete the app and both environments:
 
-## 14. Troubleshooting deployment failures
+```bash
+aws amplifygen3 app delete --app calcdesk --yes
+```
+
+This cannot be undone.
+
+## 15. Troubleshooting deployment failures
+
+### `aws amplifygen3` is not found
+
+- Update to the latest AWS CLI version 2. The `amplifygen3` commands are not in version 1.
+
+### The deploy stops on credentials or permissions
+
+- Run `aws sts get-caller-identity` and confirm the account and user.
+- Run `aws sso login` again if the session expired.
+- Confirm the user has the Amplify permissions from the AWS documentation.
 
 ### `npm ci` fails
 
 - Commit `package-lock.json`.
-- Confirm the Node.js version in Amplify is compatible. Next.js 15.5 requires Node.js 18.18 or later; Node.js 20 or 22 is recommended.
-- Do not use `npm install` in the build spec unless you intentionally update the lock file.
+- Confirm the build uses Node.js 22, which the Amplify image provides.
+- Do not use `npm install` in the build settings unless you intentionally update the lock file.
 
 ### Build fails on TypeScript or ESLint
 
@@ -200,21 +254,31 @@ npm test
 npm run build
 ```
 
-Fix the first error, then rebuild. Do not disable type checking or linting to hide a failure.
+Fix the first error, then redeploy. Do not disable type checking or linting to hide a failure.
 
 ### Build succeeds but the site returns 500
 
-- Check that all five environment variables exist in the Amplify branch.
-- Confirm `NEXT_PUBLIC_SUPABASE_URL` starts with `https://`.
-- Confirm the publishable key is the public key, not the service role key.
-- Check CloudWatch logs for the server error.
+- Confirm all five environment values exist in the environment: `aws amplifygen3 var list --env production`.
+- Confirm a secret has a value. Re-set it if it is empty.
 - Confirm the Supabase project is not paused.
+- Read the runtime log for the server error.
+- Deploy again after you change a value.
+
+### `amplifygen3 deploy` uses the wrong environment
+
+- Add `--env production`. Without it, the command deploys `preview`.
+
+### Git deploys do not start
+
+- Confirm the repository is on github.com or gitlab.com.
+- Confirm the Git connection: `aws amplifygen3 app get --app calcdesk`.
+- Confirm the branch name matches the one in `app edit --git-branch`.
 
 ### Login redirects to the wrong URL
 
 - Update the Supabase Site URL and redirect URLs.
 - Update `NEXT_PUBLIC_APP_URL`.
-- Redeploy after changing environment variables.
+- Deploy again after changing environment values.
 - Confirm the callback path is `/auth/callback`.
 
 ### Email verification does not arrive
@@ -226,7 +290,7 @@ Fix the first error, then rebuild. Do not disable type checking or linting to hi
 
 ### Workspace says locked after unlock
 
-- Confirm `WORKSPACE_COOKIE_SECRET` is set and stable across deployments.
+- Confirm `WORKSPACE_COOKIE_SECRET` is set, stable and the same in each environment.
 - Confirm the production site uses HTTPS. Secure cookies are not sent over plain HTTP.
 - Confirm the browser allows cookies for the site.
 - Check the API response for `workspace_locked`.
@@ -256,10 +320,15 @@ Fix the first error, then rebuild. Do not disable type checking or linting to hi
 
 ### Custom domain does not verify
 
-- Confirm the DNS records match the values in Amplify.
+- Confirm the DNS records match the values that `domain add` printed.
 - Wait for DNS propagation.
 - If the domain is in Route 53, confirm the hosted zone is correct.
-- Check the certificate status in Amplify.
+- Check the certificate status in the Amplify console.
+
+### I changed a value and nothing changed
+
+- Environment values apply at deploy time. Run `aws amplifygen3 deploy --env production`.
+- `NEXT_PUBLIC_` values are baked into the build, so a new build is always needed.
 
 ## Production checklist
 
@@ -267,14 +336,17 @@ Fix the first error, then rebuild. Do not disable type checking or linting to hi
 - [ ] Email confirmation enabled
 - [ ] Production SMTP configured
 - [ ] Site URL and redirect URLs set
-- [ ] All five Amplify environment variables set
+- [ ] `amplify.jsonc` committed with `calcdesk` as the name
+- [ ] All five environment values set in `production`
+- [ ] `SUPABASE_SERVICE_ROLE_KEY` and `WORKSPACE_COOKIE_SECRET` stored as secrets
 - [ ] `WORKSPACE_COOKIE_SECRET` is random and private
 - [ ] Service role key is private and rotated if exposed
+- [ ] GitHub connection added with `app edit --git`
 - [ ] `npm run build` passes locally
 - [ ] `npm test` passes
-- [ ] Two-account messaging tested
+- [ ] Two-account messaging tested on the deployed site
 - [ ] RLS tested with the publishable key
 - [ ] HTTPS verified
-- [ ] CloudWatch logs checked
+- [ ] Runtime logs checked
 - [ ] Budget alerts configured
 - [ ] No Vercel configuration or APIs present

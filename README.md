@@ -61,8 +61,8 @@ The project is prepared for AWS Amplify Hosting. It does not use Vercel APIs or 
 - Supabase Authentication, Realtime, Storage and PostgreSQL
 - Math.js 15
 - Lucide icons
-- AWS Amplify Hosting
-- Amazon CloudWatch for SSR logs
+- AWS Amplify (Gen 3) for hosting
+- Amplify runtime logs and CloudWatch metrics
 
 ## Local setup
 
@@ -194,7 +194,20 @@ Live authentication, messaging and database policy tests require a Supabase proj
 
 ## AWS deployment
 
-See [AWS-DEPLOYMENT.md](./AWS-DEPLOYMENT.md). The build specification is `amplify.yml`. The production build uses `npm ci` and `next build`, and publishes `.next`.
+See [AWS-DEPLOYMENT.md](./AWS-DEPLOYMENT.md). The app deploys with AWS Amplify (Gen 3) and the `aws amplifygen3` commands.
+
+`amplify.jsonc` holds the build settings: `npm ci` for install, `npx @aws-amplifygen3/adapter-nextjs` for the build, and `.amplify` as the output folder. Commit this file. Do not commit the `.amplify` folder.
+
+```bash
+aws amplifygen3 local init --app calcdesk
+aws amplifygen3 deploy
+aws amplifygen3 app edit --git https://github.com/Klypt2u/calcdesk --git-branch main
+aws amplifygen3 deploy --env production
+```
+
+Set the five environment values with `aws amplifygen3 var upload` and mark the two server values as secrets.
+
+Important: Amplify Gen 3 does not read `amplify.yml`. That file is for the older Amplify Hosting service only.
 
 ## Project structure
 
