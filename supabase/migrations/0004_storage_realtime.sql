@@ -69,7 +69,9 @@ create policy "group admins delete icons"
 
 -- Supabase Realtime private channels. Only conversation members can receive or send
 -- signals for a room. Message content is fetched through the authorized API.
-alter table realtime.messages enable row level security;
+-- Realtime already enables RLS on realtime.messages. The postgres role cannot alter
+-- that table, so only the policies below are created here.
+-- verify with: select relrowsecurity from pg_class where oid = 'realtime.messages'::regclass;
 
 drop policy if exists "calcdesk receive private signals" on realtime.messages;
 create policy "calcdesk receive private signals"
